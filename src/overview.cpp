@@ -598,6 +598,15 @@ bool Overview::initialize() {
             info.cancelled = true;
     });
     m_mouseMoveL = events.input.mouse.move.listen([this](const Vector2D&, Event::SCallbackInfo&) { onMouseMove(); });
+    // Locking with the overview open: tear it down now, with no close animation, so it cannot
+    // keep drawing windows over (or swallowing keys meant for) the lock screen.
+    if (g_pSessionLockManager)
+        m_lockL = g_pSessionLockManager->m_events.lock.listen([this]() {
+            if (!m_active)
+                return;
+            hardClose();
+            m_allOverride = -1; // hardClose leaves expo armed; deactivate() would reset it
+        });
     m_keyL       = events.input.keyboard.key.listen([this](const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info) {
         bool cancel = false;
         onKey(event, cancel);

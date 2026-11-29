@@ -268,6 +268,7 @@ class Overview {
     CHyprSignalListener m_mouseButtonL;
     CHyprSignalListener m_mouseAxisL;
     CHyprSignalListener m_mouseMoveL;
+    CHyprSignalListener m_lockL;
     CHyprSignalListener m_keyL;
     CFunctionHook*      m_shouldRenderHook = nullptr;
     CFunctionHook*      m_shouldRenderWindowHook = nullptr; // one-arg shouldRenderWindow, used by makeSnapshot()
