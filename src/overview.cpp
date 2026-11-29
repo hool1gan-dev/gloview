@@ -1,4 +1,5 @@
 #include "overview.hpp"
+#include "sessionlock.hpp"
 #include "preview_filter.hpp"
 
 #include <algorithm>
@@ -931,6 +932,8 @@ void Overview::setDesktopMode(bool on) {
 }
 
 void Overview::open() {
+    if (gloview::sessionLocked())
+        return;
     if (m_active && m_opening)
         return;
 
@@ -2979,6 +2982,8 @@ void Overview::commitWorkspace() {
 // scroll wheel: move the DISPLAYED workspace, commit to the live desktop on close. While it
 // is closed the same binds switch the live desktop, so one key drives workspaces everywhere.
 void Overview::nextWorkspace() {
+    if (gloview::sessionLocked())
+        return;
     if (m_active && m_opening)
         stepWorkspace(1);
     else
@@ -2986,6 +2991,8 @@ void Overview::nextWorkspace() {
 }
 
 void Overview::prevWorkspace() {
+    if (gloview::sessionLocked())
+        return;
     if (m_active && m_opening)
         stepWorkspace(-1);
     else
@@ -3098,6 +3105,8 @@ bool Overview::stepLiveWorkspace(int dir) {
 // on this monitor so the dispatcher isn't at the mercy of show_empty / dynamic_workspaces
 // hiding the target's card.
 bool Overview::setWorkspace(int id) {
+    if (gloview::sessionLocked())
+        return true;
     if (id <= 0) // numbered workspaces only: scratchpad cards carry id 0 (see wsId)
         return false;
     // Closed: switch the live desktop, like gloview:next/prev now do. Only to a workspace that
