@@ -2706,7 +2706,14 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
                 else if (m_strip[i].isPlus)
                     addWorkspace(m_strip[i].id); // 0 for the plain "+"; the advertised id for the dynamic tail
                 else
-                    switchToWorkspace(m_strip[i]);
+                    {
+                        // close_on_active_click: a second click on the card already on display dismisses
+                        const auto clicked = m_strip[i].ws.lock();
+                        if (clicked && clicked == m_workspace.lock() && cfgInt("plugin:gloview:close_on_active_click", 0) != 0)
+                            close();
+                        else
+                            switchToWorkspace(m_strip[i]);
+                    }
                 return true;
             }
         }
