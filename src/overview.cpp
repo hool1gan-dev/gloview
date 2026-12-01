@@ -506,9 +506,13 @@ class COverlayPass final : public IPassElement {
             case Phase::Mid: m_owner->renderStrip(ctx); break;              // strip chrome; surfaces queued after
             case Phase::StripFront: m_owner->renderStripRings(ctx); break;  // over the card surfaces
             case Phase::FlyBack: m_owner->renderFlyTile(ctx); break;        // moved-window flight chrome; surface queued after
-            case Phase::DragBack: m_owner->renderDragTile(ctx); break;      // dragged tile chrome; surface queued after
+            case Phase::DragBack:
+                m_owner->renderDragTile(ctx);   // main-area drag chrome — no-op when not dragging a tile
+                m_owner->renderStripDragTile(ctx); // lifted strip-drag thumb chrome (shadow + backing)
+                break;
             case Phase::Front:
-                m_owner->renderDragRing(ctx); // over the dragged surface
+                m_owner->renderDragRing(ctx);       // over the dragged main tile surface — no-op when not dragging
+                m_owner->renderStripDragRing(ctx);  // lifted thumb ring, over its live surface
                 m_owner->renderCursorOnTop(ctx);
                 break;
         }
@@ -1995,9 +1999,11 @@ void Overview::renderStage(const Event::SRenderStageEvent& ev) {
         renderFlyWindow(ctx);
     }
     const bool dragging = m_dragging && m_pressTile >= 0 && m_pressTile < static_cast<int>(m_tiles.size());
-    if (dragging) {
+    const bool stripDraggingNow = m_stripDragging && m_stripDragSrc != nullptr; // lifted thumb — rendered alongside the main drag
+    if (dragging || stripDraggingNow) {
         Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::DragBack));
-        renderDragWindow(ctx);
+        renderDragWindow(ctx);          // no-op when not main-dragging (dragIdx < 0)
+        renderStripDragWindow(ctx);     // no-op when not strip-dragging
     }
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::Front));
 
@@ -2095,6 +2101,8 @@ void Overview::renderStrip(Render::CRenderContext& ctx) const {
                     continue;
                 if (isFlying(w))
                     continue; // still arriving; renderFlyTile is drawing it
+                if (m_stripDragging && m_stripDragSrc && m_stripDragSrc.lock() == w)
+                    continue; // being lifted out of this card — no backing behind the lifted surface
                 // inset 1px so the backing stays under the live surface and can't peek as a
                 // thin dark edge line (see drawPreviewTile), then CROP to the card. A window
                 // whose tiled slot falls partly outside the monitor (floating/offscreen/
@@ -2154,6 +2162,8 @@ void Overview::renderStripWindows(Render::CRenderContext& ctx) const {
                 continue;
             if (isFlying(w))
                 continue; // still arriving; renderFlyWindow is drawing it
+            if (m_stripDragging && m_stripDragSrc && m_stripDragSrc.lock() == w)
+                continue; // being lifted out of this card — renderStripDragWindow draws it
             // window slot inside the card, from its tiled goal position (logical)
             const LRect slot{card.x + sw.rel.x * card.w, card.y + sw.rel.y * card.h, std::max(2.0, sw.rel.w * card.w),
                              std::max(2.0, sw.rel.h * card.h)};
@@ -2310,6 +2320,8 @@ void Overview::drawPreviewRing(Render::CRenderContext& ctx, size_t i, const LRec
     const auto w = m_tiles[i].win.lock();
     if (!w || !w->mapped() || w->isHidden())
         return;
+    if (m_stripDragging && m_stripDragSrc && m_stripDragSrc.lock() == w)
+        return; // being lifted out of the strip — renderStripDragRing draws it instead
 
     const bool framed   = (static_cast<int>(i) == m_hovered || lift);
     const bool selected = (static_cast<int>(i) == m_selected) && !lift;
@@ -2381,6 +2393,8 @@ void Overview::renderPreviews(Render::CRenderContext& ctx) const {
         for (size_t i = 0; i < m_tiles.size(); ++i) {
             if (static_cast<int>(i) == dragIdx)
                 continue; // the dragged tile floats over the strip; drawn later in renderDragTile()
+            if (m_stripDragging && m_stripDragSrc && m_stripDragSrc.lock() == m_tiles[i].win.lock())
+                continue; // being lifted out of the strip — no chrome behind the lifted copy
             if (m_tiles[i].fades != fading)
                 continue;
             drawPreviewTile(ctx, i, currentBox(m_tiles[i], static_cast<int>(i)), false);
@@ -2409,6 +2423,8 @@ void Overview::renderMainWindows(Render::CRenderContext& ctx) const {
         for (size_t i = 0; i < m_tiles.size(); ++i) {
             if (static_cast<int>(i) == dragIdx || m_tiles[i].fades != fading)
                 continue;
+            if (m_stripDragging && m_stripDragSrc && m_stripDragSrc.lock() == m_tiles[i].win.lock())
+                continue; // being lifted out of the strip — renderStripDragWindow draws it instead
             const auto w = m_tiles[i].win.lock();
             if (!w || !w->mapped() || w->isHidden())
                 continue;
@@ -2513,6 +2529,61 @@ void Overview::renderDragTile(Render::CRenderContext& ctx) const {
     if (dragIdx < 0)
         return;
     drawPreviewTile(ctx, static_cast<size_t>(dragIdx), dragBox(), true); // chrome; surface queued in renderDragWindow
+}
+
+// ---- strip-thumbnail drag rendering (lifted thumb: backing+shadow, surface, then ring) ----
+// Drawn during an armed promotion exactly like the main-area drag; only the resolution changes
+// (a card's window slot instead of a tile). Everything is drawn UNSEALED (never cropped to a card).
+void Overview::renderStripDragTile(Render::CRenderContext& ctx) const {
+    if (!m_stripDragging || !m_stripDragSrc) return;
+    PHLWINDOW wOut; int cardIdx = -1; size_t winIdx = 0;
+    if (!resolveStripDragSlot(wOut, cardIdx, winIdx)) return;
+    const auto m = m_monitor.lock();
+    if (!m || !wOut->mapped() || wOut->isHidden()) return;
+    const double e   = eased();
+    const double s   = m->m_scale;
+    const int    round = cfgInt("plugin:gloview:preview_round", 12);
+    const LRect box = stripDragBox();
+    if (box.w <= 0.0 || box.h <= 0.0) return;
+
+    // soft drop shadow — the same lift look as drawPreviewTile's dragged tile.
+    g_pHyprOpenGL->renderRoundedShadow(ctx, pxb(LRect{box.x, box.y + 14.0, box.w, box.h}, s), pxr(round, s), 2.F, static_cast<int>(30.0 * s),
+                                        Config::CGradientValueData(argb(cfgColor("plugin:gloview:shadow_color", 0x70000000), 1.0)), e * 0.9, Render::SWindowRenderPresentation{});
+
+    // opaque backing under the live surface (transparent clients would leak the blurred backdrop).
+    // INSET 1px so it sits strictly under the over-covered surface and can never show as a dark seam.
+    const LRect bb{box.x + 1.0, box.y + 1.0, std::max(0.0, box.w - 2.0), std::max(0.0, box.h - 2.0)};
+    g_pHyprOpenGL->renderRect(ctx, pxb(bb, s), argb(cfgColor("plugin:gloview:preview_bg", 0xff14181f), 1.0), {.round = pxr(round, s)});
+}
+
+void Overview::renderStripDragWindow(Render::CRenderContext& ctx) const {
+    if (!m_stripDragging || !m_stripDragSrc) return;
+    PHLWINDOW wOut; int cardIdx = -1; size_t winIdx = 0;
+    if (!resolveStripDragSlot(wOut, cardIdx, winIdx)) return;
+    const auto m = m_monitor.lock();
+    if (!m || !wOut->mapped() || wOut->isHidden()) return;
+    const double e     = eased();
+    const double scale = m->m_scale;
+    const LRect  lb    = stripDragBox();
+    if (lb.w <= 0.0 || lb.h <= 0.0) return;   // empty box — never draw a gap
+    const CBox   px(lb.x * scale, lb.y * scale, lb.w * scale, lb.h * scale);
+    renderWindowLive(ctx, wOut, m, px, px, static_cast<float>(e), Time::steadyNow(), m_previewFilterGrid,
+                     static_cast<double>(cfgInt("plugin:gloview:preview_round", 12)));
+}
+
+void Overview::renderStripDragRing(Render::CRenderContext& ctx) const {
+    if (!m_stripDragging || !m_stripDragSrc) return;
+    PHLWINDOW wOut; int cardIdx = -1; size_t winIdx = 0;
+    if (!resolveStripDragSlot(wOut, cardIdx, winIdx)) return;
+    const auto m = m_monitor.lock();
+    if (!m || !wOut->mapped() || wOut->isHidden()) return;
+    const double e   = eased();
+    const double s   = m->m_scale;
+    const int    round = cfgInt("plugin:gloview:preview_round", 12);
+    const LRect box = stripDragBox();
+    if (box.w <= 0.0 || box.h <= 0.0) return;
+    renderRing(ctx, pxb(box, s), argb(cfgColor("plugin:gloview:hover_border", 0xf0ffffff), e), round * s,
+               std::max(1, cfgInt("plugin:gloview:hover_border_size", 3)));
 }
 
 void Overview::renderDragWindow(Render::CRenderContext& ctx) const {

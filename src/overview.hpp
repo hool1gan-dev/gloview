@@ -101,6 +101,15 @@ class Overview {
     void renderDragTile(Render::CRenderContext& ctx) const;  // the picked-up tile's chrome, drawn over the strip
     void renderDragWindow(Render::CRenderContext& ctx) const; // the picked-up tile's live surface
     void renderDragRing(Render::CRenderContext& ctx) const;  // the picked-up tile's ring, over its surface
+    // strip-thumbnail drag (drag a window out of its card onto another card or into the main area): shared geometry + lift rendering.
+    LRect  thumbBox(size_t cardIdx, size_t winIdx) const;           // one thumb's unscaled box (same geometry renderStripWindows draws with)
+    int    stripThumbAt(double lx, double ly, size_t& outWin) const;// topmost thumb under the cursor → card idx (+ slot index via outWin), or -1
+    bool   stripCardOfWindow(const PHLWINDOW& w, int& cardIdx, size_t& winIdx) const;  // which card carries this window now (robust to mid-gesture rebuilds)
+    bool   resolveStripDragSlot(PHLWINDOW& wOut, int& cardIdx, size_t& winIdx) const; // current slot of the armed window (via stripCardOfWindow)
+    LRect  stripDragBox() const;                   // the lifted box for the armed window at the cursor
+    void   renderStripDragTile(Render::CRenderContext& ctx) const;  // chrome: shadow + backing (DragBack phase)
+    void   renderStripDragWindow(Render::CRenderContext& ctx) const;// live surface, uncropped (queued after the DragBack pass element)
+    void   renderStripDragRing(Render::CRenderContext& ctx) const;  // hover ring over the lifted surface (Front phase)
     void renderCursorOnTop(Render::CRenderContext& ctx) const; // redraw the SW cursor over our overlay
     bool isAboveLayer(const std::string& ns) const;
     void renderAboveLayers(Render::CRenderContext& ctx) const; // re-render opted-in TOP/OVERLAY layer surfaces on top of the overview
@@ -335,14 +344,6 @@ class Overview {
     LRect  dragBox() const;                        // the picked-up tile's box at the cursor
     // strip-thumbnail drag: pure geometry + rendering for moving a window out of its card. Reuse
     // the main candidate's press state (m_pressX/Y, m_grabDX/DY, m_dragX/Y) — one gesture at a time.
-    LRect  thumbBox(size_t cardIdx, size_t winIdx) const;           // one thumb's unscaled box (same geometry renderStripWindows draws with)
-    int    stripThumbAt(double lx, double ly, size_t& outWin) const; // topmost thumb under the cursor → card idx (+ slot index via outWin), or -1
-    bool   stripCardOfWindow(const PHLWINDOW& w, int& cardIdx, size_t& winIdx) const;  // which card carries this window now (robust to mid-gesture rebuilds)
-    bool   resolveStripDragSlot(PHLWINDOW& wOut, int& cardIdx, size_t& winIdx) const; // current slot of the armed window (via stripCardOfWindow)
-    LRect  stripDragBox() const;                   // the lifted box for the armed window at the cursor
-    void   renderStripDragTile(Render::CRenderContext& ctx) const;  // chrome: shadow + backing (DragBack phase)
-    void   renderStripDragWindow(Render::CRenderContext& ctx) const;// live surface, uncropped (queued after the DragBack pass element)
-    void   renderStripDragRing(Render::CRenderContext& ctx) const;  // hover ring over the lifted surface (Front phase)
     void   drawPreviewTile(Render::CRenderContext& ctx, size_t i, const LRect& slot, bool lift) const; // tile chrome (shadow/backing/title)
     void   drawPreviewRing(Render::CRenderContext& ctx, size_t i, const LRect& slot, bool lift) const; // hover/selection ring, over the live surface
     LRect  stripCardBox(size_t i, const Vector2D& slide, const Vector2D& scroll) const; // card box incl. scroll + pop-in
