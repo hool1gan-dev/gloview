@@ -3469,6 +3469,15 @@ void Overview::onKey(const IKeyboard::SKeyEvent& e, bool& cancel) {
     uint32_t mods = g_pInputManager ? static_cast<uint32_t>(g_pInputManager->getModsFromAllKBs()) : 0;
     mods &= ~modBitForKeycode(k);
 
+    // Escape cancels an armed/promoted strip drag instead of closing the overview: everything is restored (nothing was moved yet) and the key is swallowed.
+    if (m_stripDragSrc != nullptr && keyMatches(k, mods, "plugin:gloview:key_close", "escape")) {
+        m_stripDragging = false;
+        m_stripDragSrc  = nullptr;
+        damage(); // repaint so the lifted thumb + highlight vanish immediately
+        cancel = true;
+        return;
+    }
+
     bool handled = true;
     if (keyMatches(k, mods, "plugin:gloview:key_close", "escape"))
         close();
