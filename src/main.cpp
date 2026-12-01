@@ -231,6 +231,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     addInt("plugin:gloview:strip_all_card", Config::INTEGER{0});      // show a leading "All workspaces" card on the strip that toggles the expo view
     addInt("plugin:gloview:switch_on_drop", Config::INTEGER{0});      // dropping a window on a card also follows it to that workspace
     addInt("plugin:gloview:drag_to_swap", Config::INTEGER{1});        // dragging a preview onto another swaps the two windows' places
+    addInt("plugin:gloview:strip_drag", Config::INTEGER{1});          // drag a window thumbnail out of a workspace strip card (onto another card or into the main area)
     addInt("plugin:gloview:exit_on_switch", Config::INTEGER{0});      // dismiss the overview when the live workspace changes underneath
     addInt("plugin:gloview:switch_on_new_workspace", Config::INTEGER{1}); // clicking "+" follows the display to the new workspace
     addColor("plugin:gloview:close_button_color", Config::INTEGER{0xe6e23b3bLL}); // desktop-mode "✕" close button fill

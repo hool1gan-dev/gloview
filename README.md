@@ -152,6 +152,7 @@ All keys live under `plugin:gloview:*`. Colors are `0xAARRGGBB` integers.
 | `show_special` | bool (0/1) | `0` | Include the special (scratchpad) workspace as a strip card |
 | `strip_all_card` | bool (0/1) | `0` | Show a leading "All workspaces" card on the strip that toggles the expo view |
 | `drag_to_swap` | bool (0/1) | `1` | Grid mode: dropping a preview onto another swaps the two windows' places |
+| `strip_drag` | bool (0/1) | `1` | Drag a window thumbnail out of a workspace strip card: drop on another card to move it there, or into the main area to move it to the displayed workspace. Plain clicks keep the old behavior (switch / dismiss / follow) |
 | `switch_on_drop` | bool (0/1) | `0` | Dropping a window on a card also follows it to that workspace |
 | `switch_on_new_workspace` | bool (0/1) | `1` | Clicking `+` follows the display to the new workspace |
 | `close_button_color` | color | `0xe6e23b3b` | Desktop-mode `✕` close-button fill |
@@ -220,6 +221,7 @@ supersedes the older `bar_position` (top/bottom only); set `anchor` and it wins.
                 show_special            = 0,
                 strip_all_card          = 1,
                 drag_to_swap            = 1,
+                strip_drag               = 1,
                 switch_on_drop          = 0,
                 switch_on_new_workspace = 1,
 
@@ -305,6 +307,7 @@ plugin {
         show_special            = 0
         strip_all_card          = 0
         drag_to_swap            = 1
+        strip_drag               = 1
         switch_on_drop          = 0
         switch_on_new_workspace = 1
 
