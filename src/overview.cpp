@@ -921,10 +921,9 @@ void Overview::toggleAllWorkspaces() {
 // gloview:allwindows — the all-windows view WITH NO strip bar. A distinct gesture/toggle from
 // the plain overview: same every-window grid as expo, but the workspace band + cards/surfaces/
 // rings are suppressed so the previews fill the whole monitor, and it has its own entry point
-// (dispatcher / hyprctl command / lua fn `allwindows`). Toggle semantics mirror toggleAllWorkspaces:
-// open when closed (directly into the bar-less grid), or while open flip just the strip hide on
-// top of the grid and glide tiles to fill/retreat from the freed band. m_showStrip is reset true
-// on any full close, so this never leaks into an ordinary toggle()/allworkspaces() open.
+// (dispatcher / hyprctl command / lua fn `allwindows`). Toggle semantics: open when closed
+// (directly into the bar-less grid); a second press while open dismisses the view. m_showStrip is
+// reset true on any full close, so this never leaks into an ordinary toggle()/allworkspaces() open.
 void Overview::toggleAllWindows() {
     if (!(m_active && m_opening)) {
         m_allOverride = 1; // force the all-workspaces grid regardless of show_all_workspaces config
@@ -936,16 +935,11 @@ void Overview::toggleAllWindows() {
         }
         return;
     }
-    m_showStrip = !m_showStrip;
-    // Hiding/revealing the band changes how much room the grid may use, so glide the tiles into
-    // the newly freed / reclaimed space. Membership is unchanged (still expo), only target boxes
-    // move — no rebuild needed.
-    std::vector<std::pair<PHLWINDOW, LRect>> oldBoxes;
-    oldBoxes.reserve(m_tiles.size());
-    for (size_t i = 0; i < m_tiles.size(); ++i)
-        if (const auto win = m_tiles[i].win.lock())
-            oldBoxes.emplace_back(win, currentBox(m_tiles[i], static_cast<int>(i)));
-    replayReflow(oldBoxes);
+    // Already open: a second press CLOSES the view (commits the displayed workspace). deactivate()
+    // then restores m_showStrip / m_allOverride, so the next gesture reopens bar-less. Using close()
+    // rather than flipping m_showStrip is deliberate — toggling the strip back on would otherwise
+    // re-expose the band instead of dismissing, which is what the allwindows gesture should do.
+    close();
 }
 
 // gloview:desktop — flip grid <-> canvas, ONLY while open (no-op closed).
