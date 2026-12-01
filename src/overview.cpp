@@ -1427,6 +1427,90 @@ LRect Overview::stripCardAt(size_t i) const {
     return LRect{c.x + s.x, c.y + s.y, c.w, c.h};
 }
 
+// ---- strip-thumbnail drag (drag a window out of its card) ------
+
+// Scale of the lifted thumbnail vs its current slot — one named constant for easy tuning.
+static constexpr double STRIP_DRAG_SCALE = 1.25;
+
+LRect Overview::thumbBox(size_t cardIdx, size_t winIdx) const {
+    if (cardIdx >= m_strip.size() || winIdx >= m_strip[cardIdx].wins.size())
+        return LRect{0, 0, 0, 0};
+    const auto&  card = stripCardAt(cardIdx);
+    const auto&  sw   = m_strip[cardIdx].wins[winIdx];
+    return LRect{card.x + sw.rel.x * card.w, card.y + sw.rel.y * card.h, std::max(2.0, sw.rel.w * card.w), std::max(2.0, sw.rel.h * card.h)};
+}
+
+// Topmost thumbnail under (lx, ly): cards scan back-to-front (cards are drawn left-to-right /
+// top-to-bottom, so the last one is on top) and wins within a card likewise. The visible part of
+// a thumb is its slot intersected with the card — exactly what renderStripWindows draws — so a
+// cropped edge can't be "hit" where only the band shows.
+int Overview::stripThumbAt(double lx, double ly, size_t& outWin) const {
+    for (size_t i = m_strip.size(); i-- > 0; ) {
+        if (m_strip[i].isPlus || m_strip[i].isAll)
+            continue;
+        const LRect card = stripCardAt(i);
+        for (size_t k = m_strip[i].wins.size(); k-- > 0; ) {
+            auto w = m_strip[i].wins[k].win.lock();
+            if (!w || !w->mapped() || w->isHidden())
+                continue;
+            const LRect vis = intersectRect(thumbBox(i, k), card);
+            if (lx >= vis.x && ly >= vis.y && lx <= vis.x + vis.w && ly <= vis.y + vis.h) {
+                outWin = k;
+                return static_cast<int>(i);
+            }
+        }
+    }
+    return -1;
+}
+
+// Current (card, slot) of the armed source window — re-resolved against the live strip so a
+// mid-drag rebuild can't leave the drag pointing at a stale index. True when found.
+bool Overview::resolveStripDragSlot(PHLWINDOW& wOut, int& cardIdx, size_t& winIdx) const {
+    wOut = nullptr;
+    cardIdx = -1;
+    winIdx  = 0;
+    if (!m_stripDragSrc)
+        return false;
+    auto src = m_stripDragSrc.lock();
+    if (!src || !stripCardOfWindow(src, cardIdx, winIdx))
+        return false;
+    wOut = src;
+    return true;
+}
+
+// Which card carries this window right now — re-resolved against the live strip so a mid-gesture
+// rebuild can't leave it pointing at a stale index. True when found.
+bool Overview::stripCardOfWindow(const PHLWINDOW& w, int& cardIdx, size_t& winIdx) const {
+    if (!w)
+        return false;
+    for (size_t i = 0; i < m_strip.size(); ++i)
+        for (size_t k = 0; k < m_strip[i].wins.size(); ++k) {
+            if (m_strip[i].wins[k].win.lock() == w) {
+                cardIdx = static_cast<int>(i);
+                winIdx  = k;
+                return true;
+            }
+        }
+    return false;
+}
+
+// The lifted box for the armed window at the cursor: the thumb's current slot scaled by
+// STRIP_DRAG_SCALE around the grab point (same formula as dragBox(), with scale instead of 0.5).
+LRect Overview::stripDragBox() const {
+    PHLWINDOW w;
+    int       cardIdx = -1;
+    size_t    winIdx  = 0;
+    if (!resolveStripDragSlot(w, cardIdx, winIdx))
+        return LRect{0, 0, 0, 0};
+    const LRect base = thumbBox(static_cast<size_t>(cardIdx), winIdx);
+    if (base.w <= 0.0 || base.h <= 0.0)
+        return LRect{0, 0, 0, 0};
+    const double s = STRIP_DRAG_SCALE;
+    const double dw = base.w * s;
+    const double dh = base.h * s;
+    return LRect{m_dragX - (m_grabDX + (dw - base.w) / 2.0), m_dragY - (m_grabDY + (dh - base.h) / 2.0), dw, dh};
+}
+
 void Overview::layoutTiles() {
     const auto m = m_monitor.lock();
     if (!m || m_tiles.empty())
@@ -2595,6 +2679,29 @@ void Overview::updateHover() {
     const double lx = mc.x - m->m_position.x;
     const double ly = mc.y - m->m_position.y;
 
+    // strip-thumbnail drag tracking: an armed thumb promotes past the same ~8px threshold;
+    // while promoted it follows the cursor and highlights the card under it — this is also how
+    // m_hoveredStrip gets set for the lifted thumbnail.
+    if (m_stripDragSrc != nullptr) {
+        const double dx = lx - m_pressX;
+        const double dy = ly - m_pressY;
+        if (!m_stripDragging && (dx * dx + dy * dy) > 64.0) // ~8px
+            m_stripDragging = true;
+        if (m_stripDragging) {
+            m_dragX = lx;
+            m_dragY = ly;
+            int newStrip = -1; // highlight the workspace card under the cursor
+            for (size_t i = 0; i < m_strip.size(); ++i) {
+                const LRect c = stripCardAt(i);
+                if (lx >= c.x && ly >= c.y && lx <= c.x + c.w && ly <= c.y + c.h)
+                    newStrip = static_cast<int>(i);
+            }
+            m_hoveredStrip = newStrip;
+            damage();
+            return;
+        }
+    }
+
     // drag tracking: promote a pressed tile to a real drag once the pointer passes a
     // small threshold, then follow the cursor.
     if (m_pressTile >= 0) {
@@ -2648,6 +2755,7 @@ constexpr int PRESS_NONE  = -1;
 constexpr int PRESS_STRIP = -2; // press landed on a strip card (switch happened)
 constexpr int PRESS_EMPTY = -3; // press landed on empty space (close on release)
 constexpr int PRESS_CONSUMED = -4; // press fully handled (e.g. desktop ✕) — release must do nothing
+constexpr int PRESS_THUMB   = -5; // strip-window thumbnail arming: switch happens on RELEASE, not at press
 // BTN_MIDDLE (0x112) comes from linux/input-event-codes.h, pulled in transitively.
 } // namespace
 
@@ -2668,6 +2776,8 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
     if (e.state == WL_POINTER_BUTTON_STATE_PRESSED) {
         m_pressTile = PRESS_NONE;
         m_dragging  = false;
+        m_stripDragging = false;
+        m_stripDragSrc = nullptr;
 
         // middle-click a workspace card → close every window on it (handled fully on
         // press). Per-window close is keyboard-only now (key_close_window, see onKey).
@@ -2692,6 +2802,23 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
                     closeTileWindow(static_cast<int>(i));
                     return true;
                 }
+            }
+        }
+
+        // window thumb inside a strip card → arm a drag candidate (the old switch action
+        // happens on RELEASE when the press is not promoted past the threshold — see release).
+        if (cfgInt("plugin:gloview:strip_drag", 1) != 0) {
+            size_t winIdx = 0;
+            const int thumbCard = stripThumbAt(lx, ly, winIdx);
+            if (thumbCard >= 0 && !m_strip[thumbCard].isPlus && !m_strip[thumbCard].isAll) {
+                m_pressTile     = PRESS_THUMB;   // consumed-at-release bookkeeping: plain release performs the old switch action
+                m_stripDragSrc  = m_strip[thumbCard].wins[winIdx].win;
+                const LRect slot = thumbBox(static_cast<size_t>(thumbCard), winIdx);
+                m_pressX        = m_dragX = lx;
+                m_pressY        = m_dragY = ly;
+                m_grabDX        = lx - slot.x;
+                m_grabDY        = ly - slot.y;
+                return true;
             }
         }
 
@@ -2736,17 +2863,56 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
 
     // ---- release ----
     if (e.button == BTN_MIDDLE) {
-        m_pressTile = PRESS_NONE;
+        m_pressTile         = PRESS_NONE;
+        m_stripDragging     = false;
+        m_stripDragSrc      = nullptr;
         return true; // middle was fully handled on press
     }
     const int press = m_pressTile;
-    // The dragged tile's on-screen box, captured while m_pressTile/m_dragging are still set —
-    // dragBox() reads both, and a drop onto a card starts its flight from exactly here.
+
+    // strip-thumbnail arming: capture the source window + lifted box BEFORE resetting the shared drag state (boxes read live members).
+    PHLWINDOWREF capturedSrcRef = m_stripDragSrc;
+    bool          wasStripDrag  = m_stripDragging;
+    LRect         liftedBox{};
+    if (press == PRESS_THUMB && capturedSrcRef &&capturedSrcRef.lock()) {
+        PHLWINDOW wOut;
+        int       cardIdx = -1;
+        size_t    winIdx  = 0;
+        if (resolveStripDragSlot(wOut, cardIdx, winIdx) && wasStripDrag)
+            liftedBox = stripDragBox();   // empty when the source vanished — beginFly skips animation gracefully
+    }
+
     const LRect draggedBox = (m_dragging && press >= 0 && press < static_cast<int>(m_tiles.size())) ? tileContentBox(static_cast<size_t>(press), dragBox()) : LRect{};
     m_pressTile            = PRESS_NONE;
+    m_dragging             = false;
+    m_stripDragging        = false;
+    m_stripDragSrc         = nullptr;
 
     if (press == PRESS_STRIP || press == PRESS_CONSUMED)
         return true; // switch / ✕ already handled on press; ignore the release
+
+    // strip-thumbnail arm: plain release replays exactly what the old press handler did for this card (the switch happens here, not at press). A promoted drag is dropped below.
+    if (press == PRESS_THUMB) {
+        const auto w = capturedSrcRef ? capturedSrcRef.lock() : nullptr;
+        if (!w) { damage(); return true; } // source vanished mid-gesture — nothing to do
+        if (!wasStripDrag) {
+            int cardIdx = -1; size_t winIdx = 0;
+            if (stripCardOfWindow(w, cardIdx, winIdx)) {
+                const auto clicked = m_strip[cardIdx].ws.lock();
+                if (clicked && clicked == m_workspace.lock() && cfgInt("plugin:gloview:close_on_active_click", 0) != 0)
+                    close();
+                else
+                    switchToWorkspace(m_strip[cardIdx]);
+            } else
+                damage();
+            return true;
+        }
+
+        // Promoted drag — drop logic lands in the next stage (render stages build on this input path).
+        (void)liftedBox;
+        damage();
+        return true;
+    }
 
     if (press >= 0 && press < static_cast<int>(m_tiles.size())) {
         const auto w = m_tiles[press].win.lock();

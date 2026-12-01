@@ -263,6 +263,9 @@ class Overview {
     double m_pressX = 0, m_pressY = 0;// monitor-local press point
     double m_grabDX = 0, m_grabDY = 0;// cursor offset inside the tile at grab
     double m_dragX  = 0, m_dragY  = 0;// current monitor-local cursor
+    // drag-and-drop of a workspace-strip window thumbnail onto another card or into the main area
+    bool                               m_stripDragging = false; // promoted past the threshold (main candidate's twin)
+    PHLWINDOWREF                       m_stripDragSrc{};        // armed source window, pinned across strip rebuilds (nullptr = no arm)
 
     CHyprSignalListener m_renderStageL;
     CHyprSignalListener m_mouseButtonL;
@@ -330,6 +333,16 @@ class Overview {
     bool   isFlying(const PHLWINDOW& w) const; // destination card must not draw a window still in flight
     LRect  tileContentBox(size_t i, const LRect& slot) const; // slot fitted to the window's aspect
     LRect  dragBox() const;                        // the picked-up tile's box at the cursor
+    // strip-thumbnail drag: pure geometry + rendering for moving a window out of its card. Reuse
+    // the main candidate's press state (m_pressX/Y, m_grabDX/DY, m_dragX/Y) — one gesture at a time.
+    LRect  thumbBox(size_t cardIdx, size_t winIdx) const;           // one thumb's unscaled box (same geometry renderStripWindows draws with)
+    int    stripThumbAt(double lx, double ly, size_t& outWin) const; // topmost thumb under the cursor → card idx (+ slot index via outWin), or -1
+    bool   stripCardOfWindow(const PHLWINDOW& w, int& cardIdx, size_t& winIdx) const;  // which card carries this window now (robust to mid-gesture rebuilds)
+    bool   resolveStripDragSlot(PHLWINDOW& wOut, int& cardIdx, size_t& winIdx) const; // current slot of the armed window (via stripCardOfWindow)
+    LRect  stripDragBox() const;                   // the lifted box for the armed window at the cursor
+    void   renderStripDragTile(Render::CRenderContext& ctx) const;  // chrome: shadow + backing (DragBack phase)
+    void   renderStripDragWindow(Render::CRenderContext& ctx) const;// live surface, uncropped (queued after the DragBack pass element)
+    void   renderStripDragRing(Render::CRenderContext& ctx) const;  // hover ring over the lifted surface (Front phase)
     void   drawPreviewTile(Render::CRenderContext& ctx, size_t i, const LRect& slot, bool lift) const; // tile chrome (shadow/backing/title)
     void   drawPreviewRing(Render::CRenderContext& ctx, size_t i, const LRect& slot, bool lift) const; // hover/selection ring, over the live surface
     LRect  stripCardBox(size_t i, const Vector2D& slide, const Vector2D& scroll) const; // card box incl. scroll + pop-in
