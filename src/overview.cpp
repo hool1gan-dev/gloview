@@ -2979,8 +2979,36 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
             return true;
         }
 
-        // Promoted drag — drop logic lands in the next stage (render stages build on this input path).
-        (void)liftedBox;
+        // promoted drag: resolve the destination and act.
+        int destCardIdx = -1;
+        for (size_t i = 0; i < m_strip.size(); ++i) {
+            const LRect c = stripCardAt(i);
+            if (lx >= c.x && ly >= c.y && lx <= c.x + c.w && ly <= c.y + c.h) { destCardIdx = static_cast<int>(i); break; }
+        }
+        const auto srcWorkspace = w->m_workspace; // the window's CURRENT workspace (robust to mid-drag rebuilds)
+
+        if (destCardIdx >= 0) {
+            // drop onto a card → move the window there. The plus/new-workspace path and the
+            // source-card no-op are both handled inside dropOnWorkspace (target == w->m_workspace,
+            // or the "All" card's empty workspace ref, returns damage() + no-op).
+            dropOnWorkspace(w, m_strip[destCardIdx], liftedBox);
+            return true;
+        }
+
+        // dropped in empty space (over the main area): move into the displayed workspace — unless the window already came from it (change #5: no-op restores everything).
+        if (srcWorkspace == m_workspace.lock()) { damage(); return true; }
+        const PHLWORKSPACE target = m_workspace.lock();
+        std::vector<std::pair<PHLWINDOW, LRect>> oldBoxes;
+        for (size_t i = 0; i < m_tiles.size(); ++i) {
+            const auto tileWin = m_tiles[i].win.lock();
+            if (tileWin && tileWin != w)
+                oldBoxes.emplace_back(tileWin, currentBox(m_tiles[i], static_cast<int>(i)));
+        }
+        // glide the moved window from where it was released into its new slot (same reflow tail as drop-to-workspace).
+        if (liftedBox.w > 0.0 && liftedBox.h > 0.0)
+            oldBoxes.emplace_back(w, liftedBox);
+        Desktop::globalWindowController()->moveWindowToWorkspace(w, target);
+        replayReflow(oldBoxes);
         damage();
         return true;
     }
@@ -3440,6 +3468,7 @@ void Overview::onKey(const IKeyboard::SKeyEvent& e, bool& cancel) {
     // ("shift", the key_desktop default) could never match its own press.
     uint32_t mods = g_pInputManager ? static_cast<uint32_t>(g_pInputManager->getModsFromAllKBs()) : 0;
     mods &= ~modBitForKeycode(k);
+
     bool handled = true;
     if (keyMatches(k, mods, "plugin:gloview:key_close", "escape"))
         close();
