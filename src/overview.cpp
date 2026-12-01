@@ -918,6 +918,36 @@ void Overview::toggleAllWorkspaces() {
     replayReflow(oldBoxes);
 }
 
+// gloview:allwindows — the all-windows view WITH NO strip bar. A distinct gesture/toggle from
+// the plain overview: same every-window grid as expo, but the workspace band + cards/surfaces/
+// rings are suppressed so the previews fill the whole monitor, and it has its own entry point
+// (dispatcher / hyprctl command / lua fn `allwindows`). Toggle semantics mirror toggleAllWorkspaces:
+// open when closed (directly into the bar-less grid), or while open flip just the strip hide on
+// top of the grid and glide tiles to fill/retreat from the freed band. m_showStrip is reset true
+// on any full close, so this never leaks into an ordinary toggle()/allworkspaces() open.
+void Overview::toggleAllWindows() {
+    if (!(m_active && m_opening)) {
+        m_allOverride = 1; // force the all-workspaces grid regardless of show_all_workspaces config
+        m_showStrip   = false; // ...and no workspace bar
+        open();
+        if (!m_active) { // open declined (no monitor / nothing to show) — don't leave it armed
+            m_allOverride = -1;
+            m_showStrip   = true;
+        }
+        return;
+    }
+    m_showStrip = !m_showStrip;
+    // Hiding/revealing the band changes how much room the grid may use, so glide the tiles into
+    // the newly freed / reclaimed space. Membership is unchanged (still expo), only target boxes
+    // move — no rebuild needed.
+    std::vector<std::pair<PHLWINDOW, LRect>> oldBoxes;
+    oldBoxes.reserve(m_tiles.size());
+    for (size_t i = 0; i < m_tiles.size(); ++i)
+        if (const auto win = m_tiles[i].win.lock())
+            oldBoxes.emplace_back(win, currentBox(m_tiles[i], static_cast<int>(i)));
+    replayReflow(oldBoxes);
+}
+
 // gloview:desktop — flip grid <-> canvas, ONLY while open (no-op closed).
 void Overview::toggleDesktop() {
     if (m_active && m_opening)
@@ -1106,6 +1136,7 @@ void Overview::hardClose() {
     m_reflowing         = false;
     m_pendingDeactivate = false;
     m_desktopMode       = false;
+    m_showStrip         = true; // next open (toggle / allworkspaces) draws the bar again
     m_newCardAnim       = false;
     m_newCardId         = 0;
     m_progress          = 0.0;
@@ -1223,6 +1254,11 @@ void Overview::buildTiles() {
 
 void Overview::buildStrip() {
     m_strip.clear();
+    // "all windows, no strip" view: no cards to build at all. Hit-testing / card input (clicks,
+    // scroll-to-scroll-strip, drop targets) all key off m_strip, so an empty list here keeps the
+    // whole band inert while the grid still shows every window. Restored true on close.
+    if (!m_showStrip)
+        return;
     const auto m = m_monitor.lock();
     if (!m)
         return;
@@ -1532,14 +1568,18 @@ void Overview::layoutTiles() {
     cfg.padBottom = padB;
     // Keep the main previews clear of the strip: reserve the band's full footprint
     // (offset + thickness) on whichever edge it is anchored to, on top of the
-    // configured breathing room.
-    const double bandSpan = stripThickness() + stripOffset();
-    switch (stripAnchor()) {
-        case Anchor::Bottom: cfg.padBottom += bandSpan; break;
-        case Anchor::Left:   cfg.padLeft += bandSpan; break;
-        case Anchor::Right:  cfg.padRight += bandSpan; break;
-        case Anchor::Top:
-        default:             cfg.padTop += bandSpan; break;
+    // configured breathing room. NOT in "all windows, no strip" mode (m_showStrip):
+    // with the band suppressed there is nothing to leave a gap for, so the grid gets the
+    // whole monitor — otherwise the previews would sit bunched away from the now-empty edge.
+    if (m_showStrip) {
+        const double bandSpan = stripThickness() + stripOffset();
+        switch (stripAnchor()) {
+            case Anchor::Bottom: cfg.padBottom += bandSpan; break;
+            case Anchor::Left:   cfg.padLeft += bandSpan; break;
+            case Anchor::Right:  cfg.padRight += bandSpan; break;
+            case Anchor::Top:
+            default:             cfg.padTop += bandSpan; break;
+        }
     }
     cfg.maxScale  = cfgFloat("plugin:gloview:max_scale", 1.0F);
 
@@ -1990,9 +2030,16 @@ void Overview::renderStage(const Event::SRenderStageEvent& ev) {
     renderPrevWindows(ctx); // outgoing workspace's surfaces, under the incoming set
     renderMainWindows(ctx);
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::MainFront));
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::Mid));
-    renderStripWindows(ctx);
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::StripFront));
+    // The strip chrome (Mid) sits in its own pass so the card PREVIEW surfaces slot between it and
+    // the Mid+StripFront chrome (see the layer-order comment above). In "all windows, no strip"
+    // mode all three are skipped together: dropping them out of order would leave the band's
+    // immediate-mode chrome orphaned in the phase stack. Fly/drag phases below key off m_strip too,
+    // which is empty here, so they stay inert without an explicit gate.
+    if (m_showStrip) {
+        Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::Mid));
+        renderStripWindows(ctx);
+        Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::StripFront));
+    }
     // a window flying into its new workspace card passes OVER the strip, so it lands on top
     if (!m_flying.empty()) {
         Render::IHyprRenderer::addPassElement(ctx, makeUnique<COverlayPass>(this, COverlayPass::Phase::FlyBack));
@@ -2039,6 +2086,11 @@ void Overview::renderBackdrop(Render::CRenderContext& ctx) const {
 }
 
 void Overview::renderStrip(Render::CRenderContext& ctx) const {
+    // "all windows, no strip" view: the whole band + cards are suppressed (see renderStage gate
+    // and buildStrip's early bail), so there is nothing to paint here. m_showStrip defaults true;
+    // only the dedicated gloview:allwindows path clears it.
+    if (!m_showStrip)
+        return;
     const auto m = m_monitor.lock();
     if (!m || m_strip.empty())
         return;
@@ -4038,6 +4090,7 @@ void Overview::deactivate() {
     m_reflowing = false;
     m_pendingDeactivate = false;
     m_desktopMode = false;
+    m_showStrip = true; // next open (toggle / allworkspaces) draws the bar again
     m_allOverride = -1; // next open follows plugin:gloview:show_all_workspaces again
     m_newCardAnim = false;
     m_newCardId   = 0;

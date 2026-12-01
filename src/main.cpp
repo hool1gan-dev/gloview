@@ -68,6 +68,12 @@ SDispatchResult dispAllWorkspaces(std::string) {
         g_overview->toggleAllWorkspaces();
     return {.success = true};
 }
+// gloview:allwindows — the all-windows grid WITH NO strip bar (its own view/gesture).
+SDispatchResult dispAllWindows(std::string) {
+    if (g_overview)
+        g_overview->toggleAllWindows();
+    return {.success = true};
+}
 SDispatchResult dispNext(std::string) {
     if (g_overview)
         g_overview->nextWorkspace();
@@ -116,6 +122,11 @@ int luaDesktop(lua_State*) {
 int luaAllWorkspaces(lua_State*) {
     if (g_overview)
         g_overview->toggleAllWorkspaces();
+    return 0;
+}
+int luaAllWindows(lua_State*) {
+    if (g_overview)
+        g_overview->toggleAllWindows();
     return 0;
 }
 int luaNext(lua_State*) {
@@ -259,6 +270,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addDispatcherV2(handle, "gloview:close", dispClose);
     HyprlandAPI::addDispatcherV2(handle, "gloview:desktop", dispDesktop); // toggle the free-arrange desktop mode
     HyprlandAPI::addDispatcherV2(handle, "gloview:allworkspaces", dispAllWorkspaces); // open/toggle the all-workspaces expo view
+    HyprlandAPI::addDispatcherV2(handle, "gloview:allwindows", dispAllWindows);      // open/toggle the all-windows grid WITH NO strip bar
     // Workspace navigation. Inside the overview these move the DISPLAYED workspace (like tab
     // and the scroll wheel) and the live desktop follows on close; with the overview CLOSED
     // they switch the live desktop straight away, stepping the same ordered list the strip
@@ -328,6 +340,18 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
                                                     },
                                                 });
 
+    // all-windows grid WITH NO strip bar:  hyprctl gloviewallwindows — opens into it if closed,
+    // toggles the strip on top of the grid while open. Its own dedicated entry point from `toggle`.
+    HyprlandAPI::registerHyprCtlCommand(handle, IPC::Socket1::SCommand{
+                                                    .name    = "gloviewallwindows",
+                                                    .match   = IPC::Socket1::COMMAND_MATCH_EXACT,
+                                                    .handler = [](const IPC::Socket1::SRequest&) -> IPC::Socket1::SResponse {
+                                                        if (g_overview)
+                                                            g_overview->toggleAllWindows();
+                                                        return "ok\n";
+                                                    },
+                                                });
+
     // step the displayed workspace:  hyprctl gloviewnext / gloviewprev
     // (setworkspace takes an argument, so it is dispatcher-only: hyprctl dispatch gloview:setworkspace 2)
     HyprlandAPI::registerHyprCtlCommand(handle, IPC::Socket1::SCommand{
@@ -357,6 +381,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         HyprlandAPI::addLuaFunction(handle, "gloview", "close", luaClose);
         HyprlandAPI::addLuaFunction(handle, "gloview", "desktop", luaDesktop);
         HyprlandAPI::addLuaFunction(handle, "gloview", "allworkspaces", luaAllWorkspaces);
+        HyprlandAPI::addLuaFunction(handle, "gloview", "allwindows", luaAllWindows);
         HyprlandAPI::addLuaFunction(handle, "gloview", "next", luaNext);
         HyprlandAPI::addLuaFunction(handle, "gloview", "prev", luaPrev);
         HyprlandAPI::addLuaFunction(handle, "gloview", "setworkspace", luaSetWorkspace);

@@ -75,6 +75,7 @@ class Overview {
     void hardClose(); // immediate, animation-free teardown for the UNLOAD path (hyprctl gloviewunload)
     void toggleDesktop(); // open (or, if already open, switch into) free-arrange desktop mode
     void toggleAllWorkspaces(); // open (or, if already open, toggle) the all-workspaces "expo" main view
+    void toggleAllWindows();    // open (or, if already open, toggle) an all-windows grid with NO strip bar (its own view)
 
     // Workspace navigation, exposed as dispatchers / lua (gloview:next, gloview:prev,
     // gloview:setworkspace). While the overview is UP these move the DISPLAYED workspace
@@ -246,6 +247,11 @@ class Overview {
     // expo view: -1 = follow plugin:gloview:show_all_workspaces, 0 = runtime-forced off,
     // 1 = runtime-forced on (the gloview:allworkspaces toggle). Reset to -1 on full close.
     int                                   m_allOverride = -1;
+    // "all windows, no strip" view (gloview:allwindows): when true the workspace strip band +
+    // its cards/surfaces/rings are all skipped in renderStage() and buildStrip(), and the tile
+    // grid is allowed to fill the whole monitor instead of reserving the band. Reset to true on
+    // full close so every ordinary open (toggle / allworkspaces) still draws the bar.
+    bool                                  m_showStrip = true;
     double                                m_desktopS  = 1.0;  // monitor→preview scale (and its inverse for drops)
     double                                m_desktopOx = 0.0;  // monitor-local preview origin x
     double                                m_desktopOy = 0.0;  // monitor-local preview origin y
