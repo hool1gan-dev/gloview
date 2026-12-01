@@ -2940,6 +2940,8 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
         return true; // middle was fully handled on press
     }
     const int press = m_pressTile;
+    // Captured before any reset — the drop branch below asks "was this a real drag?" after state is cleared, so it must read the pre-reset value (the render pipeline keys off CURRENT members and is fine with false).
+    const bool  wasMainDrag = m_dragging;
 
     // strip-thumbnail arming: capture the source window + lifted box BEFORE resetting the shared drag state (boxes read live members).
     PHLWINDOWREF capturedSrcRef = m_stripDragSrc;
@@ -3015,7 +3017,7 @@ bool Overview::onMouseButton(const IPointer::SButtonEvent& e) {
 
     if (press >= 0 && press < static_cast<int>(m_tiles.size())) {
         const auto w = m_tiles[press].win.lock();
-        if (m_dragging) {
+        if (wasMainDrag) {
             m_dragging = false;
             // dropped onto a workspace card → move the window there
             for (size_t i = 0; i < m_strip.size(); ++i) {
