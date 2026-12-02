@@ -199,6 +199,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // --- input / keyboard navigation ---
     addInt("plugin:gloview:focus_follows_mouse", Config::INTEGER{1});      // keyboard selection tracks the hovered tile
     addInt("plugin:gloview:scroll_switches_workspace", Config::INTEGER{1});// wheel over the main area steps prev/next workspace
+    addFloat("plugin:gloview:scroll_sensitivity", Config::FLOAT{1.0F}); // 0.0-2.0 rate for both wheel paths (main area + strip cards); 1.0 = default
     addInt("plugin:gloview:passthrough_keys", Config::INTEGER{1});         // unhandled keys reach Hyprland (keybinds keep working)
     addInt("plugin:gloview:exit_on_click", Config::INTEGER{1});           // click on empty space dismisses the overview
     addInt("plugin:gloview:close_on_active_click", Config::INTEGER{0});    // clicking the already-displayed workspace card closes the overview

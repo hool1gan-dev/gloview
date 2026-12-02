@@ -130,6 +130,7 @@ All keys live under `plugin:gloview:*`. Colors are `0xAARRGGBB` integers.
 | `select_border_size` | int (px) | `3` | Keyboard-selected preview border thickness |
 | `focus_follows_mouse` | bool (0/1) | `1` | Keyboard selection tracks the hovered preview |
 | `scroll_switches_workspace` | bool (0/1) | `1` | Wheel over the main area steps prev/next workspace |
+| `scroll_sensitivity` | float (0.0-2.0) | `1.0` | Rate of both wheel paths (main-area workspace stepping + strip card scrolling); 1.0 = default, higher = faster, lower = slower, 0.0 = no steps/scroll |
 | `passthrough_keys` | bool (0/1) | `1` | Let keys the overview doesn't use reach Hyprland (keybinds keep working) |
 | `key_close` | key names | `escape` | Keys that dismiss |
 | `key_next_workspace` | key names | `tab` | Cycle the displayed workspace forward (wraps); `""` to disable. Held modifiers match exactly, so e.g. a `SUPER+Tab` toggle bind still passes through and closes |
@@ -195,6 +196,7 @@ supersedes the older `bar_position` (top/bottom only); set `anchor` and it wins.
 
                 focus_follows_mouse       = 1,
                 scroll_switches_workspace = 1,
+                scroll_sensitivity        = 1.0,
                 passthrough_keys          = 1,
                 exit_on_click             = 1,
                 exit_on_switch            = 0,
@@ -281,6 +283,7 @@ plugin {
 
         focus_follows_mouse       = 1
         scroll_switches_workspace = 1
+        scroll_sensitivity         = 1.0
         passthrough_keys          = 1
         exit_on_click             = 1
         exit_on_switch            = 0

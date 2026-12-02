@@ -994,6 +994,7 @@ void Overview::open() {
     m_dragging  = false;
     m_dragX = m_dragY = m_pressX = m_pressY = m_grabDX = m_grabDY = 0.0;
     m_canvasPos.clear();
+    m_scrollAcc   = 0.0; // never carry a half-notch across an open
     m_desktopMode = false; // open into the tidy grid; Shift / gloview:desktop flips to the canvas
     m_newCardAnim = false;
     m_newCardId   = 0;
@@ -1145,6 +1146,7 @@ void Overview::hardClose() {
     m_snapGeom.clear();
     m_hovered = m_hoveredStrip = -1;
     m_selected                 = -1;
+    m_scrollAcc                = 0.0;
 
     damage(); // schedule the plugin-free flush frame
 }
@@ -2750,6 +2752,8 @@ bool Overview::onMouseAxis(const IPointer::SAxisEvent& e) {
         return false;
     // deltaDiscrete is in notches (±1); fall back to the continuous delta for high-res/touchpad.
     const double notches = e.deltaDiscrete != 0 ? static_cast<double>(e.deltaDiscrete) : e.delta / 15.0;
+    // Sensitivity scales both wheel paths' rate: 1.0 = default (back-compat), 2.0 faster, 0.5 slower.
+    const float sens = std::clamp(cfgFloat("plugin:gloview:scroll_sensitivity", 1.0F), 0.0F, 2.0F);
 
     // Wheel over the STRIP band scrolls the card group; over the MAIN area it steps the
     // displayed workspace (when enabled).
@@ -2763,15 +2767,22 @@ bool Overview::onMouseAxis(const IPointer::SAxisEvent& e) {
     }
 
     if (!overStrip && cfgInt("plugin:gloview:scroll_switches_workspace", 1) != 0) {
-        if (notches != 0.0)
-            stepWorkspace(notches > 0 ? 1 : -1);
+        // Accumulate the sensitivity-scaled delta and step only once it crosses one notch's worth.
+        // Touchpad/high-res wheel events fire per frame with tiny deltas — stepping on every event would cycle dozens of workspaces in a single gesture; a discrete mouse wheel still steps exactly once per notch at 1.0. (One step per trigger, capped: no multi-workspace jumps.)
+        if (sens > 0.0F && notches != 0.0) {
+            m_scrollAcc += notches * static_cast<double>(sens);
+            if (std::abs(m_scrollAcc) >= 1.0) {
+                stepWorkspace(m_scrollAcc > 0 ? 1 : -1);
+                m_scrollAcc = 0.0;
+            }
+        }
         return true;
     }
 
     // Modal: swallow the wheel even with nothing to scroll so it never reaches windows behind.
     if (m_stripScrollMax <= 0.0)
         return true;
-    const double step = stripThickness() * 0.9; // ~one card per notch
+    const double step = stripThickness() * 0.9 * static_cast<double>(sens); // ~one card per notch, scaled by sensitivity
     m_stripScroll     = std::clamp(m_stripScroll + notches * step, 0.0, m_stripScrollMax);
     updateHover(); // the card under the cursor changed
     damage();
@@ -4096,6 +4107,7 @@ void Overview::deactivate() {
     m_flying.clear();
     m_hovered = m_hoveredStrip = -1;
     m_selected = -1;
+    m_scrollAcc = 0.0;
     m_recaptureLeft = 0;
     if (m_recaptureTimer)
         m_recaptureTimer->cancel();

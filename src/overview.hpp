@@ -269,6 +269,7 @@ class Overview {
     PHLWORKSPACEREF                       m_newWs;            // freshly "+"-created ws, held persistent until close so it isn't reaped empty
     double                                m_stripScroll = 0.0;    // strip group scroll offset along its main axis
     double                                m_stripScrollMax = 0.0; // max scroll (0 when the cards fit the band)
+    double                                m_scrollAcc = 0.0;      // accumulated (sensitivity-scaled) wheel delta over the main area; fires a step at >=1.0, reset each open
     SP<CEventLoopTimer>                   m_recaptureTimer;    // off-render-loop re-snapshot after a drop (makeSnapshot mid-render crashes)
     int                                   m_recaptureLeft = 0; // remaining recapture ticks while windows repaint at their new size
 
