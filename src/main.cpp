@@ -145,6 +145,11 @@ int luaSetWorkspace(lua_State* L) {
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
+// hl.plugin.gloview.is_open() — whether the overview is currently showing.
+int luaIsOpen(lua_State* L) {
+    lua_pushboolean(L, g_overview && g_overview->active() ? 1 : 0);
+    return 1;
+}
 } // namespace
 
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
@@ -386,6 +391,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         HyprlandAPI::addLuaFunction(handle, "gloview", "next", luaNext);
         HyprlandAPI::addLuaFunction(handle, "gloview", "prev", luaPrev);
         HyprlandAPI::addLuaFunction(handle, "gloview", "setworkspace", luaSetWorkspace);
+        HyprlandAPI::addLuaFunction(handle, "gloview", "is_open", luaIsOpen);
     }
     (void)luaOk;
 
@@ -395,7 +401,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         .name        = "GloView",
         .description = "macOS Mission Control-style overview",
         .author      = "Vergil",
-        .version     = "0.3.0",
+        .version     = "0.3.1",
     };
 }
 

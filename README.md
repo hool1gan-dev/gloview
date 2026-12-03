@@ -71,6 +71,11 @@ hl.bind("SUPER + CTRL + TAB", hl.plugin.gloview.allworkspaces)
 hl.bind("SUPER + bracketright", hl.plugin.gloview.next)
 hl.bind("SUPER + bracketleft", hl.plugin.gloview.prev)
 hl.bind("SUPER + 2", function() hl.plugin.gloview.setworkspace(2) end)
+
+-- Query whether the overview is currently open.
+if hl.plugin.gloview.is_open() then
+    -- ...
+end
 ```
 
 ```ini
